@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -26,7 +27,48 @@ class RideDetailPage extends ConsumerStatefulWidget {
 }
 
 class _RideDetailPageState extends ConsumerState<RideDetailPage> {
+  static const _receiptChannel = MethodChannel('shilota/receipt');
   late Future<RideDetailData> _future;
+
+  String _recorded(String? value) =>
+      value == null || value.trim().isEmpty ? 'Not recorded' : value.trim();
+
+  String _receiptText(Map<String, String> v) {
+    String money(String? value) => value == null || value.trim().isEmpty
+        ? 'Not recorded'
+        : '${AppConfig.currencySymbol} ${value.trim()}';
+    return 'SHILOTA PASSENGER RECEIPT\n'
+        'Receipt: ${widget.args.onRideId}\n'
+        'Date: ${_formatTime(v['drop_time'])}\n'
+        'Passenger: ${_recorded(v['username'])}\n'
+        'Driver: ${_recorded(v['driver_name'])}\n'
+        'Licence plate: ${_recorded(v['vehicle_no'])}\n'
+        'Pickup: ${_recorded(v['pickup_location'])}\n'
+        'Drop-off: ${_recorded(v['drop_location'])}\n'
+        'Distance (km): ${_recorded(v['distance'])}\n'
+        'Duration: ${_recorded(v['duration'])}\n\n'
+        'Fare: ${money(v['basefare'])}\n'
+        'Booking fee: ${money(v['booking_fee'])}\n'
+        'LATRA levy deduction: ${money(v['latra_levy'])}\n'
+        'Tolls: ${money(v['toll_fee'])}\n'
+        'Total: ${money(v['ride_total'])}\n'
+        'Payment: ${_recorded(v['payment_type'])}';
+  }
+
+  Future<void> _exportReceipt(Map<String, String> values, String action) async {
+    try {
+      await _receiptChannel.invokeMethod<void>(action, {
+        'text': _receiptText(values),
+        'id': widget.args.onRideId,
+      });
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to export receipt. Please try again.')),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -99,7 +141,8 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
                     border:
                         Border.all(color: const Color(AppConfig.lineColorHex)),
                   ),
-                  child: Column(
+                  child: isCompleted ? Text(_receiptText(values),
+                      style: const TextStyle(fontSize: 15, height: 1.7)) : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -169,6 +212,18 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
                     ],
                   ),
                 ),
+                if (isCompleted) ...[
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(child: OutlinedButton.icon(
+                      onPressed: () => _exportReceipt(values, 'save'),
+                      icon: const Icon(Icons.download), label: const Text('Save JPG'))),
+                    const SizedBox(width: 12),
+                    Expanded(child: ElevatedButton.icon(
+                      onPressed: () => _exportReceipt(values, 'share'),
+                      icon: const Icon(Icons.share), label: const Text('Share'))),
+                  ]),
+                ],
                 const SizedBox(height: 16),
                 if (isCompleted && isReviewed) ...[
                   Container(
@@ -432,12 +487,12 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
 
   String _formatTime(String? raw) {
     final value = raw?.trim();
-    if (value == null || value.isEmpty) return '-';
+    if (value == null || value.isEmpty) return 'Not recorded';
 
     DateTime? instant;
     final unixTimestamp = int.tryParse(value);
     if (unixTimestamp != null) {
-      if (unixTimestamp <= 0) return '-';
+      if (unixTimestamp <= 0) return 'Not recorded';
       final milliseconds =
           unixTimestamp < 100000000000 ? unixTimestamp * 1000 : unixTimestamp;
       instant = DateTime.fromMillisecondsSinceEpoch(
@@ -451,7 +506,7 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
 
     // Tanzania observes East Africa Time (UTC+3) throughout the year.
     final tanzaniaTime = instant.toUtc().add(const Duration(hours: 3));
-    return DateFormat('dd MMM yyyy, HH:mm').format(tanzaniaTime);
+    return DateFormat('EEEE d MMMM yyyy, HH:mm').format(tanzaniaTime);
   }
 
   Future<_LostItemPayload?> _showLostItemDialog(BuildContext context) async {
