@@ -337,7 +337,13 @@ class DriverLocationUpdate {
     final rideId = json['ride_id']?.toString().trim() ?? '';
     final latitude = double.tryParse(json['lat']?.toString() ?? '');
     final longitude = double.tryParse(json['lng']?.toString() ?? '');
-    if (rideId.isEmpty || latitude == null || longitude == null) {
+    if (rideId.isEmpty ||
+        latitude == null ||
+        longitude == null ||
+        !latitude.isFinite ||
+        !longitude.isFinite ||
+        latitude.abs() > 90 ||
+        longitude.abs() > 180) {
       return null;
     }
     return DriverLocationUpdate(

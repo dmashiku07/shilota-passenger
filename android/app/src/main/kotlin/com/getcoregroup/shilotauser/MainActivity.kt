@@ -4,6 +4,7 @@ import android.preference.PreferenceManager
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,19 +19,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private var receiptText: String? = null
+    private var receiptImage: ByteArray? = null
     private var receiptResult: MethodChannel.Result? = null
     private val saveReceiptRequest = 896
 
-    private fun writeReceipt(text: String, output: OutputStream) {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(35, 35, 35); textSize = 34f }
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, 920)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(12f, 1f).build()
-        val bitmap = Bitmap.createBitmap(1000, layout.height + 100, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        canvas.translate(40f, 50f)
-        layout.draw(canvas)
+    private fun writeReceipt(image: ByteArray, output: OutputStream) {
+        val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: error("Invalid receipt image")
         check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, output))
         bitmap.recycle()
     }
@@ -40,15 +34,15 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != saveReceiptRequest) return
         val result = receiptResult
-        val text = receiptText
+        val image = receiptImage
         receiptResult = null
-        receiptText = null
-        if (resultCode != Activity.RESULT_OK || data?.data == null || text == null) {
+        receiptImage = null
+        if (resultCode != Activity.RESULT_OK || data?.data == null || image == null) {
             result?.success(null)
             return
         }
         try {
-            contentResolver.openOutputStream(data.data!!)?.use { writeReceipt(text, it) }
+            contentResolver.openOutputStream(data.data!!)?.use { writeReceipt(image, it) }
                 ?: error("Could not open destination")
             result?.success(true)
         } catch (e: Exception) { result?.error("SAVE_FAILED", "Unable to save receipt", null) }
@@ -59,13 +53,14 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "shilota/receipt")
             .setMethodCallHandler { call, result ->
-                val text = call.argument<String>("text") ?: ""
+                val image = call.argument<ByteArray>("image")
                 val id = (call.argument<String>("id") ?: "ride").replace(Regex("[^a-zA-Z0-9_-]"), "")
                 try {
+                    if (image == null || image.isEmpty()) { result.error("RECEIPT_FAILED", "Receipt image unavailable", null); return@setMethodCallHandler }
                     when (call.method) {
                         "save" -> {
                             if (receiptResult != null) { result.error("BUSY", "Save already in progress", null); return@setMethodCallHandler }
-                            receiptText = text
+                            receiptImage = image
                             receiptResult = result
                             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -77,7 +72,7 @@ class MainActivity : FlutterActivity() {
                             val folder = File(cacheDir, "receipts")
                             check(folder.exists() || folder.mkdirs())
                             val file = File(folder, "Shilota-receipt-$id.jpg")
-                            file.outputStream().use { writeReceipt(text, it) }
+                            file.outputStream().use { writeReceipt(image, it) }
                             val uri = FileProvider.getUriForFile(this, "$packageName.receiptprovider", file)
                             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                 type = "image/jpeg"
@@ -89,7 +84,7 @@ class MainActivity : FlutterActivity() {
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
-                    receiptResult = null; receiptText = null
+                    receiptResult = null; receiptImage = null
                     result.error("RECEIPT_FAILED", "Unable to export receipt", null)
                 }
             }

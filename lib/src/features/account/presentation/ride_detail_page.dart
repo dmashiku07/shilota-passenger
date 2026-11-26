@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,43 +30,126 @@ class RideDetailPage extends ConsumerStatefulWidget {
 
 class _RideDetailPageState extends ConsumerState<RideDetailPage> {
   static const _receiptChannel = MethodChannel('shilota/receipt');
+  final GlobalKey _receiptKey = GlobalKey();
   late Future<RideDetailData> _future;
 
   String _recorded(String? value) =>
       value == null || value.trim().isEmpty ? 'Not recorded' : value.trim();
 
-  String _receiptText(Map<String, String> v) {
+  Widget _receiptCard(Map<String, String> v) {
     String money(String? value) => value == null || value.trim().isEmpty
         ? 'Not recorded'
         : '${AppConfig.currencySymbol} ${value.trim()}';
-    return 'SHILOTA PASSENGER RECEIPT\n'
-        'Receipt: ${widget.args.onRideId}\n'
-        'Date: ${_formatTime(v['drop_time'])}\n'
-        'Passenger: ${_recorded(v['username'])}\n'
-        'Driver: ${_recorded(v['driver_name'])}\n'
-        'Licence plate: ${_recorded(v['vehicle_no'])}\n'
-        'Pickup: ${_recorded(v['pickup_location'])}\n'
-        'Drop-off: ${_recorded(v['drop_location'])}\n'
-        'Distance (km): ${_recorded(v['distance'])}\n'
-        'Duration: ${_recorded(v['duration'])}\n\n'
-        'Fare: ${money(v['basefare'])}\n'
-        'Booking fee: ${money(v['booking_fee'])}\n'
-        'LATRA levy deduction: ${money(v['latra_levy'])}\n'
-        'Tolls: ${money(v['toll_fee'])}\n'
-        'Total: ${money(v['ride_total'])}\n'
-        'Payment: ${_recorded(v['payment_type'])}';
+    Widget row(String label, String value,
+            {IconData? icon, bool total = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (icon != null) ...[
+              Icon(icon, size: 19),
+              const SizedBox(width: 9)
+            ],
+            Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        fontWeight: total ? FontWeight.w800 : FontWeight.w500,
+                        color:
+                            total ? const Color(0xFFC62F10) : Colors.black87))),
+            const SizedBox(width: 8),
+            Flexible(
+                child: Text(value,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                        fontWeight: total ? FontWeight.w800 : FontWeight.w500,
+                        color:
+                            total ? const Color(0xFFC62F10) : Colors.black87))),
+          ]),
+        );
+    const divider = Divider(color: Color(0xFFF1B49E), height: 20);
+    return ColoredBox(
+        color: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Image.asset('assets/images/shilota_logo.png',
+                  width: 40, height: 48, fit: BoxFit.contain),
+              const SizedBox(width: 8),
+              const Text('Shilota',
+                  style: TextStyle(
+                      color: Color(0xFFD83D12),
+                      fontSize: 31,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic)),
+            ]),
+            const Text('Ride-hailing',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 16),
+            Text('Receipt ${widget.args.onRideId}',
+                style:
+                    const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+            Text(_formatTime(v['drop_time'])),
+            divider,
+            row('Passenger', _recorded(v['username']),
+                icon: Icons.person_outline),
+            row('Driver', _recorded(v['driver_name']),
+                icon: Icons.account_circle_outlined),
+            row(
+                'Licence plate',
+                _recorded(v['license_plate'] ??
+                    v['licence_plate'] ??
+                    v['plate_number']),
+                icon: Icons.directions_car_outlined),
+            divider,
+            row('Pickup', _recorded(v['pickup_location']),
+                icon: Icons.location_on_outlined),
+            row('Drop-off', _recorded(v['drop_location']),
+                icon: Icons.flag_outlined),
+            divider,
+            row(
+                'Distance',
+                v['distance']?.trim().isNotEmpty == true
+                    ? '${v['distance']} km'
+                    : 'Not recorded',
+                icon: Icons.route),
+            row('Duration', _recorded(v['duration']), icon: Icons.schedule),
+            divider,
+            row('Fare', money(v['basefare'])),
+            row('Booking fee', money(v['booking_fee'])),
+            row('LATRA levy', money(v['latra_levy'])),
+            row('Tolls', money(v['toll_fee'])),
+            Container(
+                decoration: BoxDecoration(
+                    color: const Color(0xFFFFEBDD),
+                    borderRadius: BorderRadius.circular(8)),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: row('Total', money(v['ride_total']), total: true)),
+            row('Payment', _recorded(v['payment_type']),
+                icon: Icons.payments_outlined),
+          ]),
+        ));
   }
 
   Future<void> _exportReceipt(Map<String, String> values, String action) async {
     try {
+      final boundary = _receiptKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null)
+        throw PlatformException(code: 'RECEIPT_UNAVAILABLE');
+      final image = await boundary.toImage(pixelRatio: 3);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (data == null) throw PlatformException(code: 'RECEIPT_UNAVAILABLE');
       await _receiptChannel.invokeMethod<void>(action, {
-        'text': _receiptText(values),
+        'image': data.buffer.asUint8List(),
         'id': widget.args.onRideId,
       });
     } on PlatformException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unable to export receipt. Please try again.')),
+          const SnackBar(
+              content: Text('Unable to export receipt. Please try again.')),
         );
       }
     }
@@ -133,97 +218,107 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border:
-                        Border.all(color: const Color(AppConfig.lineColorHex)),
-                  ),
-                  child: isCompleted ? Text(_receiptText(values),
-                      style: const TextStyle(fontSize: 15, height: 1.7)) : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _headline(values, from),
-                        style: const TextStyle(
-                          fontSize: AppConfig.textSizeLarge,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _formatTime(
-                            values['pickup_time'] ?? widget.args.pickupTime),
-                        style: const TextStyle(
-                            color: Color(AppConfig.textSecondaryColorHex)),
-                      ),
-                      const SizedBox(height: 18),
-                      _DetailRow(
-                        label: 'Pickup',
-                        value: values['pickup_location'] ?? '',
-                      ),
-                      _DetailRow(
-                        label: 'Drop',
-                        value: values['drop_location'] ?? '',
-                      ),
-                      _DetailRow(
-                        label: 'Vehicle',
-                        value: values['vehicle_no'] ??
-                            widget.args.vehicleNo ??
-                            values['category_name'] ??
-                            '',
-                      ),
-                      _DetailRow(
-                        label: 'Fare',
-                        value:
-                            '${AppConfig.currencySymbol} ${_fareValue(values, from)}',
-                      ),
-                      if (isCompleted) ...[
-                        _DetailRow(
-                          label: 'Payment Type',
-                          value: paymentDirectToDriver
-                              ? 'Direct to driver'
-                              : (values['payment_type'] ?? ''),
-                        ),
-                        _DetailRow(
-                          label: 'Payment Status',
-                          value: values['payment_status'] ?? 'unpaid',
-                        ),
-                        if (paymentDirectToDriver) ...[
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF1EB),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Text(
-                              'Payment for this ride is made directly to the driver. Shilota does not deduct a platform commission on new rides.',
-                              style: TextStyle(
-                                color: Color(AppConfig.textPrimaryColorHex),
-                                fontWeight: FontWeight.w600,
+                Column(children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: const Color(AppConfig.lineColorHex)),
+                    ),
+                    child: isCompleted
+                        ? RepaintBoundary(
+                            key: _receiptKey, child: _receiptCard(values))
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _headline(values, from),
+                                style: const TextStyle(
+                                  fontSize: AppConfig.textSizeLarge,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _formatTime(values['pickup_time'] ??
+                                    widget.args.pickupTime),
+                                style: const TextStyle(
+                                    color:
+                                        Color(AppConfig.textSecondaryColorHex)),
+                              ),
+                              const SizedBox(height: 18),
+                              _DetailRow(
+                                label: 'Pickup',
+                                value: values['pickup_location'] ?? '',
+                              ),
+                              _DetailRow(
+                                label: 'Drop',
+                                value: values['drop_location'] ?? '',
+                              ),
+                              _DetailRow(
+                                label: 'Vehicle',
+                                value: values['vehicle_no'] ??
+                                    widget.args.vehicleNo ??
+                                    values['category_name'] ??
+                                    '',
+                              ),
+                              _DetailRow(
+                                label: 'Fare',
+                                value:
+                                    '${AppConfig.currencySymbol} ${_fareValue(values, from)}',
+                              ),
+                              if (isCompleted) ...[
+                                _DetailRow(
+                                  label: 'Payment Type',
+                                  value: paymentDirectToDriver
+                                      ? 'Direct to driver'
+                                      : (values['payment_type'] ?? ''),
+                                ),
+                                _DetailRow(
+                                  label: 'Payment Status',
+                                  value: values['payment_status'] ?? 'unpaid',
+                                ),
+                                if (paymentDirectToDriver) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF1EB),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Text(
+                                      'Payment for this ride is made directly to the driver. Shilota does not deduct a platform commission on new rides.',
+                                      style: TextStyle(
+                                        color: Color(
+                                            AppConfig.textPrimaryColorHex),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
-                    ],
                   ),
-                ),
-                if (isCompleted) ...[
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: OutlinedButton.icon(
-                      onPressed: () => _exportReceipt(values, 'save'),
-                      icon: const Icon(Icons.download), label: const Text('Save JPG'))),
-                    const SizedBox(width: 12),
-                    Expanded(child: ElevatedButton.icon(
-                      onPressed: () => _exportReceipt(values, 'share'),
-                      icon: const Icon(Icons.share), label: const Text('Share'))),
-                  ]),
-                ],
+                  if (isCompleted) ...[
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(
+                          child: OutlinedButton.icon(
+                              onPressed: () => _exportReceipt(values, 'save'),
+                              icon: const Icon(Icons.download),
+                              label: const Text('Save JPG'))),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: ElevatedButton.icon(
+                              onPressed: () => _exportReceipt(values, 'share'),
+                              icon: const Icon(Icons.share),
+                              label: const Text('Share'))),
+                    ]),
+                  ],
+                ]),
                 const SizedBox(height: 16),
                 if (isCompleted && isReviewed) ...[
                   Container(

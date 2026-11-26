@@ -1,0 +1,80 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shilota_flutter/src/core/services/realtime_service.dart';
+import 'package:shilota_flutter/src/features/account/data/account_repository.dart';
+import 'package:shilota_flutter/src/features/account/domain/account_models.dart';
+import 'package:shilota_flutter/src/features/account/presentation/ride_detail_page.dart';
+
+class _ReceiptRepository extends Fake implements AccountRepository {
+  @override
+  Future<RideDetailData> getCompletedRideDetails(
+          {required String onRideId}) async =>
+      RideDetailData(status: 'true', message: null, values: {
+        'username': 'Sample Passenger',
+        'driver_name': 'Sample Driver',
+        'license_plate': 'T 123 ABC',
+        'pickup_location': 'Pickup',
+        'drop_location': 'Destination',
+        'basefare': '10000',
+        'ride_total': '10500',
+        'payment_type': 'cash',
+        'isreview': 'true',
+      });
+}
+
+void main() {
+  test('driver location rejects invalid coordinates', () {
+    expect(
+        DriverLocationUpdate.fromJson(
+            {'ride_id': 'ride', 'lat': '-6.8', 'lng': '39.2'})?.latitude,
+        -6.8);
+    expect(
+        DriverLocationUpdate.fromJson(
+            {'ride_id': 'ride', 'lat': '91', 'lng': '39'}),
+        isNull);
+    expect(
+        DriverLocationUpdate.fromJson(
+            {'ride_id': 'ride', 'lat': 'NaN', 'lng': '39'}),
+        isNull);
+  });
+
+  testWidgets('receipt shows recorded fields and sends an image for sharing',
+      (tester) async {
+    MethodCall? captured;
+    const channel = MethodChannel('shilota/receipt');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      captured = call;
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        accountRepositoryProvider.overrideWithValue(_ReceiptRepository())
+      ],
+      child: const MaterialApp(
+          home: RideDetailPage(
+              args: RideDetailArgs(onRideId: 'TEST', from: 'completed'))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample Driver'), findsOneWidget);
+    expect(find.text('T 123 ABC'), findsOneWidget);
+    expect(find.text('Not recorded'), findsWidgets);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      for (var i = 0; i < 50 && captured == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect(captured?.method, 'share');
+    expect((captured?.arguments as Map)['image'], isA<Uint8List>());
+  });
+}

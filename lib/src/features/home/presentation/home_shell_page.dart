@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,6 +104,10 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
   String _activeRideStatus = '';
   int _requestGeneration = 0;
   LatLng? _assignedDriverLatLng;
+  DateTime? _lastArrivalRequest;
+  String? _arrivalRideId;
+  bool? _lastRouteTripStarted;
+  int? _arrivalMinutes;
   StreamSubscription<DriverLocationUpdate>? _driverLocationSubscription;
 
   @override
@@ -237,6 +242,84 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
     setState(() {
       _assignedDriverLatLng = LatLng(update.latitude, update.longitude);
     });
+    final tripStarted = _activeRideStatus == 'onride';
+    final destination = tripStarted ? _dropoffLatLng : _pickupLatLng;
+    if (_lastRouteTripStarted != tripStarted) {
+      _lastRouteTripStarted = tripStarted;
+      _lastArrivalRequest = null;
+    }
+    final key = _geoapifyApiKey;
+    final now = DateTime.now();
+    if (_arrivalRideId != update.rideId) {
+      _arrivalRideId = update.rideId;
+      _lastArrivalRequest = null;
+      _arrivalMinutes = null;
+    }
+    if (destination != null &&
+        key != null &&
+        key.isNotEmpty &&
+        (_lastArrivalRequest == null ||
+            now.difference(_lastArrivalRequest!) >=
+                const Duration(seconds: 60))) {
+      _lastArrivalRequest = now;
+      unawaited(_updateDriverRoute(update, destination, key, tripStarted));
+    }
+  }
+
+  Future<void> _updateDriverRoute(DriverLocationUpdate update,
+      LatLng destination, String key, bool tripStarted) async {
+    try {
+      final response = await Dio(BaseOptions(
+              connectTimeout: const Duration(seconds: 8),
+              receiveTimeout: const Duration(seconds: 8)))
+          .get<Map<String, dynamic>>(
+        'https://api.geoapify.com/v1/routing',
+        queryParameters: {
+          'waypoints':
+              '${update.latitude},${update.longitude}|${destination.latitude},${destination.longitude}',
+          'mode': 'drive',
+          'apiKey': key
+        },
+      );
+      final features = response.data?['features'];
+      final properties = features is List && features.isNotEmpty
+          ? features.first['properties']
+          : null;
+      final seconds =
+          properties is Map ? (properties['time'] as num?)?.toDouble() : null;
+      final geometry = features is List && features.isNotEmpty
+          ? features.first['geometry']
+          : null;
+      final lines = geometry is Map ? geometry['coordinates'] : null;
+      final points = <LatLng>[];
+      if (lines is List) {
+        for (final line in lines) {
+          if (line is! List) continue;
+          for (final coordinate in line) {
+            if (coordinate is List &&
+                coordinate.length >= 2 &&
+                coordinate[0] is num &&
+                coordinate[1] is num) {
+              points.add(LatLng((coordinate[1] as num).toDouble(),
+                  (coordinate[0] as num).toDouble()));
+            }
+          }
+        }
+      }
+      if (!mounted ||
+          update.rideId != _onrideId ||
+          (_activeRideStatus == 'onride') != tripStarted) return;
+      setState(() {
+        if (points.length >= 2) _routePolylinePoints = points;
+        _arrivalMinutes =
+            !tripStarted && seconds != null && seconds.isFinite && seconds >= 0
+                ? (seconds / 60).ceil()
+                : null;
+      });
+    } catch (_) {
+      if (mounted && update.rideId == _onrideId)
+        setState(() => _arrivalMinutes = null);
+    }
   }
 
   Future<void> _bootstrapLocation() async {
@@ -1117,6 +1200,10 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
     _isRefreshingOffers = false;
     _onrideId = null;
     _assignedDriverLatLng = null;
+    _arrivalMinutes = null;
+    _lastArrivalRequest = null;
+    _arrivalRideId = null;
+    _lastRouteTripStarted = null;
     _activeRideStatus = '';
     _statusMessage = message;
   }
@@ -1362,12 +1449,22 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
       markers.add(
         Marker(
           point: _assignedDriverLatLng!,
-          width: 48,
-          height: 48,
+          width: 52,
+          height: 52,
           child: Tooltip(
             message: _acceptedRide?.driverName ?? 'Your driver',
-            child: const Icon(Icons.local_taxi_rounded,
-                color: Color(0xFF1677C8), size: 38),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF04E29),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x44000000), blurRadius: 8)
+                ],
+              ),
+              child: const Icon(Icons.local_taxi_rounded,
+                  color: Colors.white, size: 28),
+            ),
           ),
         ),
       );
@@ -1730,8 +1827,12 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
               mini: true,
               backgroundColor: Colors.white,
               foregroundColor: const Color(0xFFF04E29),
-              onPressed: _bootstrapLocation,
-              tooltip: 'Use my location',
+              onPressed: _acceptedRide != null && _assignedDriverLatLng != null
+                  ? () => _mapController.move(_assignedDriverLatLng!, 16)
+                  : _bootstrapLocation,
+              tooltip: _acceptedRide != null && _assignedDriverLatLng != null
+                  ? 'Show driver location'
+                  : 'Use my location',
               child: const Icon(Icons.my_location_rounded),
             ),
           ),
@@ -1805,6 +1906,9 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
               onAcceptDriverOffer: _acceptDriverOffer,
               isAcceptingOffer: _isAcceptingOffer,
               acceptedRide: _acceptedRide,
+              driverLocation: _assignedDriverLatLng,
+              pickupCoordinates: _pickupLatLng,
+              arrivalMinutes: _arrivalMinutes,
               activeRideStatus: _activeRideStatus,
               onCancelRide: _onrideId != null
                   ? _cancelRide
@@ -1974,6 +2078,9 @@ class _BottomPanel extends StatelessWidget {
     required this.onAcceptDriverOffer,
     required this.isAcceptingOffer,
     required this.acceptedRide,
+    required this.driverLocation,
+    required this.pickupCoordinates,
+    required this.arrivalMinutes,
     required this.activeRideStatus,
     required this.onCancelRide,
     required this.onMaskedCall,
@@ -2017,6 +2124,9 @@ class _BottomPanel extends StatelessWidget {
   final Future<void> Function(DriverRideOffer offer) onAcceptDriverOffer;
   final bool isAcceptingOffer;
   final ConfirmRideResponse? acceptedRide;
+  final LatLng? driverLocation;
+  final LatLng? pickupCoordinates;
+  final int? arrivalMinutes;
   final String activeRideStatus;
   final VoidCallback? onCancelRide;
   final VoidCallback? onMaskedCall;
@@ -2132,6 +2242,9 @@ class _BottomPanel extends StatelessWidget {
                   _AcceptedRideCard(
                     ride: acceptedRide!,
                     rideStatus: activeRideStatus,
+                    driverLocation: driverLocation,
+                    pickupCoordinates: pickupCoordinates,
+                    arrivalMinutes: arrivalMinutes,
                     onCancelRide: onCancelRide,
                     onMaskedCall: onMaskedCall,
                     onTripChat: onTripChat,
@@ -2522,6 +2635,9 @@ class _AcceptedRideCard extends StatelessWidget {
   const _AcceptedRideCard({
     required this.ride,
     required this.rideStatus,
+    required this.driverLocation,
+    required this.pickupCoordinates,
+    required this.arrivalMinutes,
     required this.onCancelRide,
     required this.onMaskedCall,
     required this.onTripChat,
@@ -2530,6 +2646,9 @@ class _AcceptedRideCard extends StatelessWidget {
 
   final ConfirmRideResponse ride;
   final String rideStatus;
+  final LatLng? driverLocation;
+  final LatLng? pickupCoordinates;
+  final int? arrivalMinutes;
   final VoidCallback? onCancelRide;
   final VoidCallback? onMaskedCall;
   final VoidCallback? onTripChat;
@@ -2539,6 +2658,14 @@ class _AcceptedRideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tripStarted = rideStatus == 'onride';
     final driverImageUrl = ride.driverImage?.trim() ?? '';
+    final distanceKm = driverLocation != null && pickupCoordinates != null
+        ? Geolocator.distanceBetween(
+                driverLocation!.latitude,
+                driverLocation!.longitude,
+                pickupCoordinates!.latitude,
+                pickupCoordinates!.longitude) /
+            1000
+        : null;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
@@ -2571,9 +2698,9 @@ class _AcceptedRideCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      tripStarted
-                          ? 'Trip in progress'
-                          : (ride.driverName ?? 'Driver assigned'),
+                      ride.driverName?.trim().isNotEmpty == true
+                          ? ride.driverName!
+                          : 'Driver assigned',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -2581,6 +2708,13 @@ class _AcceptedRideCard extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
+                    ),
+                    Text(
+                      tripStarted ? 'Trip in progress' : 'Ride accepted',
+                      style: const TextStyle(
+                          color: Color(0xFFF04E29),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600),
                     ),
                     Text(
                       [
@@ -2616,6 +2750,21 @@ class _AcceptedRideCard extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            driverLocation == null
+                ? 'Waiting for driver location'
+                : tripStarted
+                    ? 'Showing the driver’s live location'
+                    : distanceKm == null
+                        ? 'Driver location available'
+                        : '${distanceKm.toStringAsFixed(1)} km from pickup (straight-line)',
+            style: const TextStyle(color: Color(0xFF7F756F), fontSize: 12),
+          ),
+          if (!tripStarted && arrivalMinutes != null)
+            Text('Estimated arrival: $arrivalMinutes min',
+                style: const TextStyle(
+                    color: Color(0xFFF04E29), fontWeight: FontWeight.w600)),
           if (ride.poolingOptIn) ...[
             const SizedBox(height: 8),
             Container(
@@ -2787,7 +2936,7 @@ class _DriverOfferSelectionCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Offers are sorted from lowest to highest. Driver details appear after you choose.',
+            'Offers are sorted from lowest to highest. Choose an offer to see the assigned driver and vehicle details.',
             style: TextStyle(color: Color(0xFF7F756F)),
           ),
           const SizedBox(height: 14),
@@ -2808,10 +2957,8 @@ class _DriverOfferSelectionCard extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                offer.vehicleNumber.isEmpty
-                                    ? 'Driver nearby'
-                                    : offer.vehicleNumber,
+                              const Text(
+                                'Driver offer',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 16,
