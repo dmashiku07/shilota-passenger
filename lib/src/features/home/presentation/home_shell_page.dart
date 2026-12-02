@@ -2718,8 +2718,10 @@ class _AcceptedRideCard extends StatelessWidget {
                     ),
                     Text(
                       [
-                        '${ride.driverVehicle ?? ''} ${ride.driverVehicleNo ?? ''}'
-                            .trim(),
+                        ride.driverVehicle ?? '',
+                        ride.driverVehicleNo?.trim().isNotEmpty == true
+                            ? 'Plate: ${ride.driverVehicleNo}'
+                            : 'Plate not recorded',
                         '★ ${ride.driverRating ?? '-'}',
                       ].where((value) => value.isNotEmpty).join('  •  '),
                       maxLines: 1,
@@ -2751,16 +2753,17 @@ class _AcceptedRideCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            driverLocation == null
-                ? 'Waiting for driver location'
-                : tripStarted
-                    ? 'Showing the driver’s live location'
-                    : distanceKm == null
-                        ? 'Driver location available'
-                        : '${distanceKm.toStringAsFixed(1)} km from pickup (straight-line)',
-            style: const TextStyle(color: Color(0xFF7F756F), fontSize: 12),
-          ),
+          if (!tripStarted || driverLocation == null)
+            Text(
+              driverLocation == null
+                  ? 'Waiting for driver location'
+                  : tripStarted
+                      ? 'Trip in progress'
+                      : distanceKm == null
+                          ? 'Driver location available'
+                          : '${distanceKm.toStringAsFixed(1)} km from pickup (straight-line)',
+              style: const TextStyle(color: Color(0xFF7F756F), fontSize: 12),
+            ),
           if (!tripStarted && arrivalMinutes != null)
             Text('Estimated arrival: $arrivalMinutes min',
                 style: const TextStyle(

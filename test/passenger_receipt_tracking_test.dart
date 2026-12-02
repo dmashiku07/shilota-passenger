@@ -7,6 +7,7 @@ import 'package:shilota_flutter/src/core/services/realtime_service.dart';
 import 'package:shilota_flutter/src/features/account/data/account_repository.dart';
 import 'package:shilota_flutter/src/features/account/domain/account_models.dart';
 import 'package:shilota_flutter/src/features/account/presentation/ride_detail_page.dart';
+import 'package:shilota_flutter/src/features/home/domain/ride_models.dart';
 
 class _ReceiptRepository extends Fake implements AccountRepository {
   @override
@@ -26,6 +27,15 @@ class _ReceiptRepository extends Fake implements AccountRepository {
 }
 
 void main() {
+  test('explicit registration plate takes precedence over legacy vehicle value',
+      () {
+    final ride = ConfirmRideResponse.fromJson({
+      'status': 'true',
+      'driver_registration_plate': 'T 123 ABC',
+      'driver_vehicleno': '123456'
+    });
+    expect(ride.driverVehicleNo, 'T 123 ABC');
+  });
   test('driver location rejects invalid coordinates', () {
     expect(
         DriverLocationUpdate.fromJson(

@@ -454,7 +454,7 @@ class ConfirmRideResponse {
       driverRating: json['driver_rating']?.toString(),
       driverMobile: json['driver_mobile']?.toString(),
       driverVehicle: json['driver_vehicle']?.toString(),
-      driverVehicleNo: json['driver_vehicleno']?.toString(),
+      driverVehicleNo: json['driver_registration_plate']?.toString(),
       basePrice: json['base_price']?.toString(),
       driverImage: json['driver_image']?.toString(),
       rideStops: (json['ride_stops'] as List<dynamic>? ?? const <dynamic>[])

@@ -86,7 +86,7 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
             const Text('Ride-hailing',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
-            Text('Receipt ${widget.args.onRideId}',
+            const Text('Receipt',
                 style:
                     const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
             Text(_formatTime(v['drop_time'])),
