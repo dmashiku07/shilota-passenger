@@ -164,17 +164,18 @@ class _SosPageState extends ConsumerState<SosPage> {
   Future<void> _callPolice() async {
     final number =
         _adminData?.emergencyContact?.trim() ?? AppConfig.emergencyContact;
-    final sent = await _sendAlert(
+    await _openDialer(number);
+    if (!mounted) return;
+    await _sendAlert(
       actionType: 'police',
       message: 'Rider opened police emergency call',
       contactTarget: number,
     );
-    if (sent) {
-      await _openDialer(number);
-    }
   }
 
   Future<void> _selectAndCallEmergencyContact() async {
+    if (_emergencyContacts.isEmpty) await _loadEmergencyContacts();
+    if (!mounted) return;
     if (_emergencyContacts.isEmpty) {
       _showMessage('Add an emergency contact before making an emergency call.');
       return;
@@ -199,14 +200,14 @@ class _SosPageState extends ConsumerState<SosPage> {
     if (selected == null) {
       return;
     }
-    final sent = await _sendAlert(
+    final number = selected.phoneNumber ?? '';
+    await _openDialer(number);
+    if (!mounted) return;
+    await _sendAlert(
       actionType: 'emergency_contact',
       message: 'Rider opened emergency contact call',
-      contactTarget: selected.phoneNumber ?? '',
+      contactTarget: number,
     );
-    if (sent) {
-      await _openDialer(selected.phoneNumber ?? '');
-    }
   }
 
   @override
