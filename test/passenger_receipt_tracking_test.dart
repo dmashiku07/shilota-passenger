@@ -10,6 +10,8 @@ import 'package:shilota_flutter/src/features/account/presentation/ride_detail_pa
 import 'package:shilota_flutter/src/features/home/domain/ride_models.dart';
 
 class _ReceiptRepository extends Fake implements AccountRepository {
+  _ReceiptRepository({this.uncertain = false});
+  final bool uncertain;
   @override
   Future<RideDetailData> getCompletedRideDetails(
           {required String onRideId}) async =>
@@ -21,7 +23,8 @@ class _ReceiptRepository extends Fake implements AccountRepository {
         'drop_location': 'Destination',
         'basefare': '10000',
         'booking_fee': '500',
-        'toll_fee': '300',
+        'toll_fee': uncertain ? '' : '300',
+        'toll_status': uncertain ? 'crossing_unverified' : 'calculated',
         'latra_levy': '50',
         'ride_total': '10800',
         'payment_type': 'cash',
@@ -62,6 +65,15 @@ void main() {
         DriverLocationUpdate.fromJson(
             {'ride_id': 'ride', 'lat': 'NaN', 'lng': '39'}),
         isNull);
+  });
+
+  testWidgets('receipt flags an unverified toll rather than presenting it as final', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [accountRepositoryProvider.overrideWithValue(_ReceiptRepository(uncertain: true))],
+      child: const MaterialApp(home: RideDetailPage(args: RideDetailArgs(onRideId: 'TEST', from: 'completed'))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Toll unavailable; total excludes toll.'), findsOneWidget);
   });
 
   testWidgets('receipt shows recorded fields and sends an image for sharing',

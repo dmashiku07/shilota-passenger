@@ -125,6 +125,8 @@ class _RideDetailPageState extends ConsumerState<RideDetailPage> {
                     borderRadius: BorderRadius.circular(8)),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: row('Total', money(v['ride_total']), total: true)),
+            if ({'crossing_unverified', 'stops_unverified', 'route_unavailable', 'rate_unavailable', 'no_configured_tolls', 'vehicle_type_unavailable'}.contains(v['toll_status']))
+              const Text('Toll unavailable; total excludes toll.', style: TextStyle(fontSize: 12, color: Colors.black54)),
             row('Payment', _recorded(v['payment_type']),
                 icon: Icons.payments_outlined),
           ]),
