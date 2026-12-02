@@ -20,7 +20,10 @@ class _ReceiptRepository extends Fake implements AccountRepository {
         'pickup_location': 'Pickup',
         'drop_location': 'Destination',
         'basefare': '10000',
-        'ride_total': '10500',
+        'booking_fee': '500',
+        'toll_fee': '300',
+        'latra_levy': '50',
+        'ride_total': '10800',
         'payment_type': 'cash',
         'isreview': 'true',
       });
@@ -84,6 +87,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sample Driver'), findsOneWidget);
     expect(find.text('T 123 ABC'), findsOneWidget);
+    expect(find.text('TSh 300'), findsOneWidget);
+    expect(find.text('TSh 500'), findsOneWidget);
+    expect(find.text('TSh 10800'), findsOneWidget);
     expect(find.text('Not recorded'), findsWidgets);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
