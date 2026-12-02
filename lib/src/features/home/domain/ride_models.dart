@@ -349,6 +349,10 @@ class ConfirmRideResponse {
     this.offers = const <DriverRideOffer>[],
     this.finalAgreedPrice,
     this.finalAgreedCurrency,
+    this.bookingFee,
+    this.tollFee,
+    this.customerTotal,
+    this.tollStatus,
     this.pickupLocation,
     this.pickupLat,
     this.pickupLng,
@@ -384,6 +388,10 @@ class ConfirmRideResponse {
   final List<DriverRideOffer> offers;
   final String? finalAgreedPrice;
   final String? finalAgreedCurrency;
+  final String? bookingFee;
+  final String? tollFee;
+  final String? customerTotal;
+  final String? tollStatus;
   final String? pickupLocation;
   final String? pickupLat;
   final String? pickupLng;
@@ -441,6 +449,10 @@ class ConfirmRideResponse {
         })),
       finalAgreedPrice: json['final_agreed_price']?.toString(),
       finalAgreedCurrency: json['final_agreed_currency']?.toString(),
+      bookingFee: json['booking_fee']?.toString(),
+      tollFee: json['toll_fee']?.toString(),
+      customerTotal: json['customer_total']?.toString(),
+      tollStatus: json['toll_status']?.toString(),
       pickupLocation: json['pickup_location']?.toString(),
       pickupLat: json['pickup_lat']?.toString(),
       pickupLng: json['pickup_lng']?.toString(),

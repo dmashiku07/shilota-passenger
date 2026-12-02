@@ -36,6 +36,16 @@ void main() {
     });
     expect(ride.driverVehicleNo, 'T 123 ABC');
   });
+  test('active trip retains booking fee, confirmed toll and passenger total', () {
+    final ride = ConfirmRideResponse.fromJson({
+      'status': 'true', 'booking_fee': 500, 'toll_fee': 300,
+      'customer_total': 10800, 'toll_status': 'confirmed',
+    });
+    expect(ride.bookingFee, '500');
+    expect(ride.tollFee, '300');
+    expect(ride.customerTotal, '10800');
+    expect(ride.tollStatus, 'confirmed');
+  });
   test('driver location rejects invalid coordinates', () {
     expect(
         DriverLocationUpdate.fromJson(

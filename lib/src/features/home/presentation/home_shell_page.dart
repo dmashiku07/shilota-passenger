@@ -2753,6 +2753,10 @@ class _AcceptedRideCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
+          if (ride.customerTotal != null) ...[
+            Text('Trip total: TSh ${ride.customerTotal}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text('Booking fee: ${ride.bookingFee == null ? "Not recorded" : "TSh ${ride.bookingFee}"}  •  Toll: ${ride.tollFee == null ? "Not confirmed" : "TSh ${ride.tollFee}"}', style: const TextStyle(color: Color(0xFF7F756F), fontSize: 12)),
+          ],
           if (!tripStarted || driverLocation == null)
             Text(
               driverLocation == null
