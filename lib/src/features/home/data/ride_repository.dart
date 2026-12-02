@@ -62,6 +62,18 @@ class RideRepository {
     return encoded;
   }
 
+  Future<Map<String, dynamic>> getTollQuote({
+    required String categoryId, required double pickupLat, required double pickupLng,
+    required double dropLat, required double dropLng, List<RideStop> rideStops = const <RideStop>[],
+  }) async {
+    return _post('api/tolls/quote', {
+      'user_id': _requireUserId(), 'category_id': categoryId,
+      'pickup_lat': '$pickupLat', 'pickup_lng': '$pickupLng',
+      'drop_lat': '$dropLat', 'drop_lng': '$dropLng',
+      'ride_stops': jsonEncode(rideStops.asMap().entries.map((e) => e.value.copyWith(sequence: e.key + 1).toJson()).toList()),
+    });
+  }
+
   Future<RideQuoteResponse> getRideQuotes({
     required String pickupLocation,
     required double pickupLat,

@@ -1908,6 +1908,7 @@ class _HomeShellPageState extends ConsumerState<HomeShellPage> {
               acceptedRide: _acceptedRide,
               driverLocation: _assignedDriverLatLng,
               pickupCoordinates: _pickupLatLng,
+              dropoffCoordinates: _dropoffLatLng,
               arrivalMinutes: _arrivalMinutes,
               activeRideStatus: _activeRideStatus,
               onCancelRide: _onrideId != null
@@ -2080,6 +2081,7 @@ class _BottomPanel extends StatelessWidget {
     required this.acceptedRide,
     required this.driverLocation,
     required this.pickupCoordinates,
+    required this.dropoffCoordinates,
     required this.arrivalMinutes,
     required this.activeRideStatus,
     required this.onCancelRide,
@@ -2126,6 +2128,7 @@ class _BottomPanel extends StatelessWidget {
   final ConfirmRideResponse? acceptedRide;
   final LatLng? driverLocation;
   final LatLng? pickupCoordinates;
+  final LatLng? dropoffCoordinates;
   final int? arrivalMinutes;
   final String activeRideStatus;
   final VoidCallback? onCancelRide;
@@ -2600,6 +2603,13 @@ class _BottomPanel extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (pickupCoordinates != null && dropoffCoordinates != null)
+                    _TollQuoteCard(
+                      key: ValueKey('${quotes[selectedRideIndex].id}:${pickupCoordinates!.latitude}:${pickupCoordinates!.longitude}:${dropoffCoordinates!.latitude}:${dropoffCoordinates!.longitude}:${rideStops.map((stop) => stop.toJson().toString()).join('|')}'),
+                      categoryId: quotes[selectedRideIndex].id,
+                      pickup: pickupCoordinates!, dropoff: dropoffCoordinates!, stops: rideStops, fareController: passengerPriceController, fareEntered: usePassengerPriceBroadcast,
+                    ),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     height: 46,
@@ -2629,6 +2639,47 @@ class _BottomPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TollQuoteCard extends ConsumerStatefulWidget {
+  const _TollQuoteCard({super.key, required this.categoryId, required this.pickup, required this.dropoff, required this.stops, required this.fareController, required this.fareEntered});
+  final String categoryId;
+  final LatLng pickup, dropoff;
+  final List<RideStop> stops;
+  final TextEditingController fareController;
+  final bool fareEntered;
+  @override ConsumerState<_TollQuoteCard> createState() => _TollQuoteCardState();
+}
+class _TollQuoteCardState extends ConsumerState<_TollQuoteCard> {
+  late Future<Map<String, dynamic>> _quote;
+  @override void initState() {
+    super.initState();
+    _quote = ref.read(rideRepositoryProvider).getTollQuote(categoryId: widget.categoryId,
+      pickupLat: widget.pickup.latitude, pickupLng: widget.pickup.longitude,
+      dropLat: widget.dropoff.latitude, dropLng: widget.dropoff.longitude, rideStops: widget.stops);
+  }
+  @override Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _quote,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) return const Text('Checking route for tolls...');
+      final quote = snapshot.data;
+      if (snapshot.hasError || quote == null || quote['status']?.toString() != 'true') return const Text('Toll estimate unavailable.');
+      final toll = quote['toll_fee']; final booking = quote['booking_fee'];
+      final tolls = quote['tolls'];
+      final names = tolls is List ? tolls.whereType<Map>().map((item) => item['name']?.toString() ?? '').where((name) => name.isNotEmpty).join(', ') : '';
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(toll == null ? 'Toll rate unavailable' : names.isEmpty ? 'No known tolls on this route' : 'Route toll: TSh $toll ($names)', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(booking == null ? 'Booking fee unavailable' : 'Booking fee: TSh $booking', style: const TextStyle(fontSize: 12)),
+        AnimatedBuilder(animation: widget.fareController, builder: (context, _) {
+          final fare = widget.fareEntered ? double.tryParse(widget.fareController.text.trim()) : null;
+          final tollAmount = double.tryParse(toll?.toString() ?? '');
+          final bookingAmount = double.tryParse(booking?.toString() ?? '');
+          if (fare == null || tollAmount == null || bookingAmount == null) return const Text('Total available when the fare and charges are known.', style: TextStyle(fontSize: 12));
+          return Text('Estimated total: TSh ${(fare + tollAmount + bookingAmount).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700));
+        }),
+        const Text('Tolls and booking fee are added to the agreed fare. Toll coverage may be incomplete.', style: TextStyle(fontSize: 12, color: Color(0xFF7F756F))),
+      ]);
+    });
 }
 
 class _AcceptedRideCard extends StatelessWidget {
